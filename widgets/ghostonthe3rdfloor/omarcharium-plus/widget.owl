@@ -1,29 +1,48 @@
 widget "omarcharium plus" {
-  meta { owl: 19; description: "Omarcharium's terminal reef on your home screen: eight ASCII tropical species, kelp, coral and bubbles. Tap to immerse"; version: "1.0"; license: "MIT"; category: "fun" }
+  meta { owl: 19; description: "Omarcharium's terminal reef, with jellyfish and a cruising shark, and a rotating Star Trek deep-space scene under a nebula. Tap to immerse"; version: "2.11"; license: "MIT"; category: "fun" }
   size: 6x3
   minSize: 2x2
   padding: 0
-  fps: batterySave ? 10 : 30
+  // The reef's fish and the space scene's ships are the only things that need a
+  // frame rate; the scenery under them runs on stepped clocks (see the bottom of
+  // the file), so a lower fps costs no smoothness and saves battery.
+  fps: batterySave ? 12 : scene == "space" ? 15 : 24
 
   // A port of Omarcharium (github.com/DailenG/omarcharium), the Omarchy
   // screensaver plugin. A Canvas keeps nothing between frames, so every fish,
-  // bubble and kelp frond is a function of `time`. Canvas text has no
+  // jelly, bubble and kelp frond is a function of `time`. Canvas text has no
   // monospace font, so each glyph is placed on its own cell of a terminal-like
   // grid instead.
   //
-  // If the plugin's config.json is here too, its species counts and palette
-  // are used; the screen's palette button overrides the palette.
+  // If the plugin's config.json is here too, its species counts and palette are
+  // used; the screen's palette button overrides the palette. Its counts top up
+  // the defaults below rather than replace them, so the two species this port
+  // adds — the jellyfish and the shark, which the plugin doesn't have — drift
+  // about whether or not the file is there.
   source cfg = file("~/.config/omarcharium/config.json") json optional
+  // Battery saver steps the slow scenery with a 1s clock instead of `time`.
+  source amb = clock every 1s
   state pal = "" persist
   state status = false persist
   state trans = 0 persist
   state showKelp = true persist
   state showCoral = true persist
   state showFish = true persist
+  state showJellies = true persist
+  state showShark = true persist
+  state showNebula = true persist
+  state showShips = true persist
+  state showLogo = true persist
+  state ship0 = true persist
+  state ship1 = true persist
+  state ship2 = true persist
+  state ship3 = true persist
+  state ship4 = true persist
   state showBubbles = true persist
   state showRocks = true persist
   state showSand = true persist
   state batterySave = false persist
+  state scene = "reef" persist
   state settings = false persist
   state blowAt = -100
   state bx = 0
@@ -42,10 +61,97 @@ widget "omarcharium plus" {
   }
   let env = get(envs, palName, envs.theme)
 
-  // Species, in aquarium.py's order: [body, accent, shadow] colors.
-  let keys = ["neon_tetra", "clownfish", "angelfish", "discus", "butterflyfish", "royal_tang", "betta", "puffer"]
-  let speeds = [8.0, 4.8, 2.4, 2.9, 4.0, 5.6, 2.0, 2.2]
-  let defaults = {neon_tetra: 10, clownfish: 4, angelfish: 3, discus: 3, butterflyfish: 2, royal_tang: 3, betta: 1, puffer: 2}
+  // The TOS logo and the ships below come from the Star Trek ASCII compendium
+  // at sunnyspot.org, plus the uss-enterprise gem for the Enterprise-E. They
+  // use the scene's palette, so they follow the theme just like the reef does.
+  let logoRows = [
+    "          ______ _______ ______ ______    _______ ______  ______ __  __",
+    "         / __  //__  __// __  // __  /   /__  __// __  / / ____// / / /",
+    "        / / /_/   / /  / /_/ // /_/ /      / /  / /_/ / / /__  / //'/'",
+    "        _\\ \\     / /  / __  //   __/      / /  /   __/ / __ / /  '/",
+    "      / /_/ /   / /  / / / // /\\ \\       / /  / /\\ \\  / /___ / /\\ \\",
+    "     /_____/   /_/  /_/ /_//_/  \\_\\     /_/  /_/  \\_\\/_____//_/  \\_\\"
+  ]
+  let logoArt = join(logoRows, "\n")
+  // Five side-view ships: TOS Constitution, Galaxy-class D, D'deridex warbird,
+  // B'Rel Bird of Prey, and Sovereign Enterprise-E. The first four come from
+  // the compendium; the E from the uss-enterprise gem. Plain multi-line text
+  // keeps their rows.
+  let shipRows = [
+    [
+      "____=====___________________________  _                                     ",
+      "/ | ==  ----=== 1071-CCN ====<=     || /                __--__              ",
+      " /|_________________________________||_\\  ___________---______---___________",
+      "                            | |   ~~~     /________________________________\\",
+      "                            | |           \\  : .. __\\  /______\\             ",
+      "                            | |          \\  :   _\\       '--`               ",
+      "                            | |____-----`------`-__                         ",
+      "                         _--|_|      : .::.     _||| \\                      ",
+      "                        \\_| .:      --=======<= __|=)--                     ",
+      "                        '---__________           ||| /                      ",
+      "                                      -------------`                        ",
+    ],
+    [
+      "                              _____..---========+*+==========---.._____  ",
+      " ______________________ __,-='=====____  =================== _____=====`=",
+      "(._____________________I__) - _-=_/    `---------=+=--------'            ",
+      "    /      /__...---===='---+---_'                                       ",
+      "   '------'---.___ -  _ =   _.-'                                         ",
+      "                  `--------'                                             ",
+    ],
+    [
+      "                    ____.-----.n.----._________.-.______          ",
+      "           ___,----'     \\|||||  _______________________`-._      ",
+      "       .--'    n                 \\------------------, ` \\___`.    ",
+      "  __,-' _____________             \\          `-===|  \\@\\      \\   ",
+      " /-----'  /        __\\______.......|____        ==|   \\_) -----\\  ",
+      "|@ .-----|        |         |      |_  /         -\\     =======\\` ",
+      "|  `-----|        |_________|......|___\\___________\\          __\\ ",
+      " \\-----.__\\__________/             |_______.--------`._       `. \\",
+      "  `-.__                           / _/                 `--.__   \\|",
+      "       `-._u                    .'-'                         `-. |",
+      "            `---.___________.--'                                \\|",
+    ],
+    [
+      "     _  ________                   ",
+      " _,-'|`||||||||_\\___       _,-,_   ",
+      "| /_`-'||||||||'   \\\\-____/_ __o`-,",
+      "|[__<==========|----._______(=====/",
+      " `-\\___/`----' | ___\\--------\\_,-' ",
+      "                \\(___======][]     ",
+      "                 `--\"              ",
+    ],
+    [
+      "   _____________________________,----,__                                                ",
+      "  |==============================<| /___\\\\              ____,-------------.____         ",
+      "   `------------------.-----.---.___.--'          __.--'-----------------------`--.__   ",
+      "                       `._   `.            =============================================",
+      "                     ____`.___`._____,----'     `--------,----------------'             ",
+      "                    /_|___________-----<       ========,'                               ",
+      "                                  `-.                ,'                                 ",
+      "                                     `----.______,--'                                   "
+    ]
+  ]
+  // One lookup table for both the ships and the fish.
+  let mirror = [["<", ">"], [">", "<"], ["/", "\\"], ["\\", "/"], ["(", ")"], [")", "("], ["{", "}"], ["}", "{"], ["[", "]"], ["]", "["]]
+  let mirrorIndex = groupBy(flatten(mirror.map(pair => [[pair[0], pair[1]], [pair[1], pair[0]]])), p => p[0]).map(p => p[0][1])
+  let shipArts = shipRows.map(rows => join(rows, "\n"))
+  // Ships are static too: reverse and mirror their rows only once, not every
+  // frame. mirrorIndex is shared with the fish below.
+  let mirroredShipArts = shipRows.map(rows => join(rows.map(row =>
+    join(reverse(range(len(row)).map(c => mirrorIndex[sub(row, c, c + 1)] ?? sub(row, c, c + 1))), "")
+  ), "\n"))
+  let shipWidths = [76, 73, 66, 35, 88]
+  let shipHeights = [11, 6, 11, 7, 8]
+  let shipScales = [1, 1, 1, 1, 1]
+  let shipEnabled = [ship0, ship1, ship2, ship3, ship4]
+
+  // Species, in aquarium.py's order, then the two this port adds: a jellyfish
+  // that drifts up from the sand and a shark that cruises along the bottom.
+  // [body, accent, shadow] colors each.
+  let keys = ["neon_tetra", "clownfish", "angelfish", "discus", "butterflyfish", "royal_tang", "betta", "puffer", "jellyfish", "shark"]
+  let speeds = [8.0, 4.8, 2.4, 2.9, 4.0, 5.6, 2.0, 2.2, 1.5, 5.6]
+  let defaults = {neon_tetra: 10, clownfish: 4, angelfish: 3, discus: 3, butterflyfish: 2, royal_tang: 3, betta: 1, puffer: 2, jellyfish: 3, shark: 1}
   let fishColors = palName == "theme" ? [
     [cyan, red, bright_cyan],
     [orange, foreground, mix(orange, background, 0.5)],
@@ -54,7 +160,9 @@ widget "omarcharium plus" {
     [yellow, foreground, mix(foreground, background, 0.55)],
     [blue, yellow, mix(blue, background, 0.5)],
     [bright_magenta, bright_cyan, mix(magenta, background, 0.4)],
-    [green, yellow, mix(green, background, 0.5)]
+    [green, yellow, mix(green, background, 0.5)],
+    [mix(cyan, foreground, 0.4), bright_cyan, mix(blue, background, 0.45)],
+    [mix(muted, foreground, 0.6), foreground, mix(muted, background, 0.4)]
   ] : [
     [#34dbff, #f54c7e, #9df5ff],
     [#ff8430, #ffefbf, #9c3623],
@@ -63,19 +171,28 @@ widget "omarcharium plus" {
     [#ffe146, #fffaca, #2c434f],
     [#4189ff, #ffe33e, #14378a],
     [#bb5dff, #40e0ef, #6a2b94],
-    [#a4e865, #ffde5a, #3e683f]
+    [#a4e865, #ffde5a, #3e683f],
+    [#8fd7ff, #eafcff, #2b5f8a],
+    [#93a1b3, #e2eaf2, #333c48]
   ]
 
-  // Right-facing frames, straight from aquarium.py. Spaces are transparent.
+  // Right-facing frames, adapted from aquarium.py; the . and ' box corners
+  // are left out, so the outlines read as strokes rather than little boxes.
+  // Spaces are transparent.
   let raw = [
     [["  __/=>", "<==_o_>"], ["  __/=>", "<~=_o_>"]],
-    [["   .---.  ", "<==|o|==)>", "   '---'  "], ["  .----.  ", "<~=|o|==)>", "  '----'  "]],
+    [["    ---   ", "<==|o|==)>", "    ---   "], ["   ----   ", "<~=|o|==)>", "   ----   "]],
     [["    /|   ", " __/ |   ", "<== o|)>", "   \\ |   ", "    \\|   "], ["    /|   ", "  _/ |   ", "<~= o|)>", " __\\ |   ", "    \\|   "]],
-    [["  .-===-. ", "<=| o  |)>", "  '-===-' "], ["  .-===-. ", "<~| o  |)>", "  '-===-' "]],
+    [["   -===-  ", "<=| o  |)>", "   -===-  "], ["   -===-  ", "<~| o  |)>", "   -===-  "]],
     [["    /\\   ", "<==/##\\  ", "  |#o#|)>", "   \\##/  "], ["   _/\\   ", "<~=/##\\  ", "  |#o#|)>", "   \\##/  "]],
-    [["   __---. ", "<==  @  )>", "   '--__' "], ["   __---. ", "<~=  @  )>", "   '--__' "]],
+    [["   __---  ", "<==  @  )>", "    --__  "], ["   __---  ", "<~=  @  )>", "    --__  "]],
     [["     __   ", "<~~~~_o\\)>", "  ~~  /  ", "   ~~/   "], ["    ___   ", "<~~~__o\\)>", "   ~~ /  ", "  ~~ /   "]],
-    [["  ^-^-^  ", "<= (o ) >", "  v-v-v  "], ["  ^-^-^  ", "<~ (o ) >", "  v-v-v  "]]
+    [["  ^-^-^  ", "<= (o ) >", "  v-v-v  "], ["  ^-^-^  ", "<~ (o ) >", "  v-v-v  "]],
+    // Jellyfish: a spotted bell that contracts and releases, tentacles under it.
+    [["   .-----.  ", "  / # # # \\ ", " | # _ # # |", "  \\_______/ ", "    | | |   ", "    ~ ~ ~   "], ["    .---.   ", "   / ### \\  ", "   |# _ #|  ", "    \\____/  ", "    ||||    ", "     ~ ~    "]],
+    // Shark: a body with a dorsal fin above it, a belly that ripples between
+    // frames, and an eye set back from the mouth.
+    [["      /\\       ", "   ___/  \\___  ", "<='     o   )> ", "   \\______/    "], ["      /\\       ", "   ___/  \\___  ", "<~'     o   )> ", "   ~~~~~~~~    "]]
   ]
   let spriteW = raw.map(fr => max(fr[0].map(l => len(l))))
   let spriteH = raw.map(fr => len(fr[0]))
@@ -85,129 +202,405 @@ widget "omarcharium plus" {
     .filter(v => v[2] != " ")
     .map(v => [v[0], v[1], v[2], contains("oO@#=|", v[2]) ? 1 : contains("_.'~-", v[2]) ? 2 : 0])))
   // Left-facing: flipped columns, and glyphs swapped for their mirror image.
-  let mirror = [["<", ">"], [">", "<"], ["/", "\\"], ["\\", "/"], ["(", ")"], [")", "("], ["{", "}"], ["}", "{"], ["[", "]"], ["]", "["]]
-  let left = right.map((fr, s) => fr.map(cs => cs.map(v => [spriteW[s] - 1 - v[0], v[1], (find(mirror, m => m[0] == v[2]) ?? [v[2], v[2]])[1], v[3]])))
+  let left = right.map((fr, s) => fr.map(cs => cs.map(v => [spriteW[s] - 1 - v[0], v[1], mirrorIndex[v[2]] ?? v[2], v[3]])))
+  // Each frame as one multi-line string of colored spans. Canvas draws it in
+  // a single call, so a fish costs one text call instead of one per glyph.
+  let blank = {text: " ", color: 0}
+  let asciiSpans = fishColors.map((colors, s) => [right[s], left[s]].map(frames =>
+    frames.map(cells => flatten(range(spriteH[s]).map(r =>
+      flatten([
+        flatten(range(spriteW[s]).map(c => {text: (find(cells, v => v[0] == c && v[1] == r) ?? blank)[2], color: colors[(find(cells, v => v[0] == c && v[1] == r) ?? blank)[3]]})),
+        r < spriteH[s] - 1 ? ["\n"] : []
+      ])
+    )))
+  ))
 
   // The population: species taken in turns, so a small tile still gets a mix.
-  let counts = cfg.species ?? defaults
-  let order = flatten(range(20).map(k => range(8).filter(s => num(get(counts, keys[s], 0), 0) > k)))
+  // The plugin's config.json only knows its own species, so it tops up the
+  // defaults rather than replacing them, and each species counts only while its
+  // switch is on.
+  let counts = merge(defaults, cfg.species ?? {})
+  let speciesOn = keys.map(k => k == "jellyfish" ? showJellies : k == "shark" ? showShark : showFish)
+  let order = flatten(range(20).map(k => range(len(keys)).filter(s => num(get(counts, keys[s], 0), 0) > k && speciesOn[s])))
   // Per-fish constants from a hash of its index: [species, direction, speed,
   // start, depth seed, bob rate, bob height, bob phase, fin phase]
-  let fishes = order.map((s, i) => [i * 12.9898, i * 78.233, i * 37.719, i * 4.581, i * 91.17, i * 23.03].map(k => abs(sin(k + 1.3) * 43758.5453) % 1)
-    .map((r, j) => r))
+  let fishes = order.map((s, i) => [i * 12.9898, i * 78.233, i * 37.719, i * 4.581, i * 91.17, i * 23.03].map(k => abs(sin(k + 1.3) * 43758.5453) % 1))
     .map((r, i) => [order[i], r[0] < 0.5 ? -1 : 1, speeds[order[i]] * (0.72 + 0.56 * r[1]), r[2], i * 7.31, 0.45 + 0.7 * r[3], 0.35 + 1.05 * r[4], r[5] * 6.28, r[3] * 6.28])
+  // Same seeded mix as before, but computed only when the population changes,
+  // not on every animation frame.
+  let shuffledFishes = shuffle(fishes, 7)
 
-  component Reef() {
-    Canvas {
-      // A terminal grid sized to the canvas: about 64 columns on a full-width tile.
-      let fs = clamp(width / 38, 8, 11)
-      let cw = fs * 0.62
-      let ch = fs * 1.22
-      let W = floor(width / cw)
-      let H = max(floor(height / ch), 8)
-      let oy = (height - H * ch) / 2
-      let floorY = H - 3
-      // The plugin's 28 fish fill a 120x36 terminal; keep that density.
-      let nf = clamp(round(len(order) * W * H / 4320 * (batterySave ? 0.25 : 1)), 1, len(order))
+  component Reef(clk, burst = false, screenMode = false) {
+    Box {
+      fill: true
+      // Static scenery has no clock in it, so the launcher draws it once
+      // instead of repainting the sand and coral with the moving water.
+      Canvas {
+        fill: true
+          // A terminal grid sized to the canvas: about 64 columns on a full-width tile.
+        let fs = clamp(width / 38, 8, 11)
+        let cw = fs * 0.62
+        let ch = fs * 1.22
+        let W = floor(width / cw)
+        let H = max(floor(height / ch), 8)
+        let oy = (height - H * ch) / 2
+        let floorY = H - 3
 
-      rect(0, 0, width, height, fill: alpha(env.bg, 1 - trans / 100))
-      clip(0, 0, width, height) {
-        translate(0, oy) {
-          // Surface ripples, drifting motes and shafts of light
-          for x in range(0, W, 2) {
-            text(floor(x / 2 + time * 7.5) % 3 ? "~" : "_", (x + 0.5) * cw, (1.5 + round(sin(x * 0.13 + time * 0.7))) * ch, size: fs, align: center, color: env.caustic)
-          }
-          for m in range(max(6, floor(W * H / 200))) {
-            let mx = abs(sin(m * 3.7 + 0.4) * 9631.7) % 1 * W
-            let my = 3 + abs(sin(m * 5.3 + 1.9) * 4718.3) % 1 * (H - 7)
-            let glow = sin(time * 1.6 + m) > 0.44
-            text(glow ? "+" : ".", (floor(mx + sin(time * 0.1 + m) * 0.6) + 0.5) * cw, (floor(my) + 0.5) * ch, size: fs, align: center, color: glow ? env.water : env.dim)
-          }
-          for s in range(3) {
-            let sc = (W * (s + 0.7) / 3.5 + time * (s + 1) * 0.35) % W
-            for y in range(4, min(H - 5, 15 + s * 3)) {
-              if (y + s) % 3 == 0 {
-                text(":", (floor(sc + sin(y * 0.22 + time) * 2) + 0.5) * cw, (y + 0.5) * ch, size: fs, align: center, color: env.dim)
+        rect(0, 0, width, height, fill: alpha(env.bg, 1 - trans / 100))
+        clip(0, 0, width, height) {
+          translate(0, oy) {
+            // Deeper water toward the sand.
+            rect(0, 0, width, H * ch, fill: linear(0, 0, 0, H * ch, [alpha(env.water, 0.22), alpha(env.bg, 0)]))
+            // Sand ridges and rock beneath
+            for x in range(W) {
+              let rv = 1.4 * sin(x * 0.09) + 0.7 * sin(x * 0.31)
+              let y = floorY + floor(sign(rv) * floor(abs(rv)) / 2)
+              if showSand {
+                text(x % 4 ? "_" : ".", (x + 0.5) * cw, (y + 0.5) * ch, size: fs, align: center, color: env.sand)
+              }
+              if showRocks {
+                text(".", (x + 0.5) * cw, (y + 1.5) * ch, size: fs, align: center, color: env.rock)
               }
             }
-          }
-
-          // Sand ridges and rock beneath
-          for x in range(W) {
-            let rv = 1.4 * sin(x * 0.09) + 0.7 * sin(x * 0.31)
-            let y = floorY + floor(sign(rv) * floor(abs(rv)) / 2)
-            if showSand {
-              text(x % 4 ? "_" : ".", (x + 0.5) * cw, (y + 0.5) * ch, size: fs, align: center, color: env.sand)
-            }
-            if showRocks {
-              text(".", (x + 0.5) * cw, (y + 1.5) * ch, size: fs, align: center, color: env.rock)
-            }
-          }
-          // Kelp, swaying a cell either way
-          if showKelp {
-            for k in range(max(1, round(floor(W / 7) * 0.5))) {
-              let ax = floor((k * W * 0.6180339887 + 5) % (W - 8)) + 4
-              let kh = clamp(round((4 + (k * 7 + (k % 3) * 5) % 8) * 0.875), 2, H - 5)
-              for seg in range(kh) {
-                let sw = round(sin(time * (0.65 + (k % 5) * 0.08) + seg * 0.48 + k * 1.3))
-                text(sw >= 0 ? "}" : "{", (ax + sw + 0.5) * cw, (floorY - seg + 0.5) * ch, size: fs, align: center, color: env.kelp)
-              }
-              text("Y", (ax + 0.5) * cw, (floorY + 1.5) * ch, size: fs, align: center, color: env.kelp)
-            }
-          }
-          // Branching coral in the middle, a smaller one to the left, rocks
-          let reefs = [
-            [floor(W / 2 + sin(W) * W * 0.04) - 5, floorY - 2, ["  \\ \\|/ /  ", "---\\ | /---", "    \\|/    ", "     Y     "], env.coral],
-            [max(8, floor(W / 4)) - 2, floorY - 1, [" \\|/ ", "  Y  "], env.coral],
-            [2, floorY, ["[__]"], env.rock],
-            [floor(W / 3), floorY, ["(_/\\_)"], env.rock],
-            [W - 9, floorY, ["[___]"], env.rock]
-          ]
-          for rf in reefs {
-            let isCoral = rf[3] == env.coral
-            if (isCoral ? showCoral : showRocks) {
-              for l, r in rf[2] {
-                for c in range(len(l)) {
-                  if sub(l, c, c + 1) != " " {
-                    text(sub(l, c, c + 1), (rf[0] + c + 0.5) * cw, (rf[1] + r + 0.5) * ch, size: fs, align: center, color: rf[3])
+            // Branching coral in the middle, a smaller one to the left, an
+            // anemone and a cluster of tube sponges, and rocks and a sunken pot
+            // along the floor.
+            let reefs = [
+              [floor(W / 2 + sin(W) * W * 0.04) - 5, floorY - 2, ["  \\ \\|/ /  ", "---\\ | /---", "    \\|/    ", "     Y     "], env.coral],
+              [max(8, floor(W / 4)) - 2, floorY - 1, [" \\|/ ", "  Y  "], env.coral],
+              [clamp(floor(W * 0.76), 6, max(W - 8, 6)), floorY - 1, [" \\|/|/ ", "( ooo )", "  \\_/  "], env.coral],
+              [clamp(floor(W * 0.2), 3, max(W - 5, 3)), floorY - 1, [" |.| ", "(|_|)"], env.coral],
+              [2, floorY, ["[__]"], env.rock],
+              [floor(W / 3), floorY, ["(_/\\_)"], env.rock],
+              [W - 9, floorY, ["[___]"], env.rock],
+              [clamp(W - 15, 6, max(W - 4, 6)), floorY, ["(_)"], env.rock]
+            ]
+            for rf in reefs {
+              let isCoral = rf[3] == env.coral
+              if (isCoral ? showCoral : showRocks) {
+                for l, r in rf[2] {
+                  for c in range(len(l)) {
+                    if sub(l, c, c + 1) != " " {
+                      text(sub(l, c, c + 1), (rf[0] + c + 0.5) * cw, (rf[1] + r + 0.5) * ch, size: fs, align: center, color: rf[3])
+                    }
                   }
                 }
               }
             }
           }
+        }
+      }
+      // Only the moving water shares this canvas: light shafts, ripples,
+      // kelp, bubbles and tap effects. The sand and coral above stay cached.
+      Canvas {
+        fill: true
+        let fs = clamp(width / 38, 8, 11)
+        let cw = fs * 0.62
+        let ch = fs * 1.22
+        let W = floor(width / cw)
+        let H = max(floor(height / ch), 8)
+        let oy = (height - H * ch) / 2
+        let floorY = H - 3
 
-          // Bubbles rising from the sand, wobbling as they go
-          if showBubbles {
-            for b in range(floor(W * H * 55 / 8500) + 4) {
-              let bs = abs(sin(b * 7.77 + 0.3) * 2741.1) % 1
-              let rise = 1.6 + 3.2 * abs(sin(b * 2.13) * 9127.3) % 1
-              let trip = H - 6
-              let t = time * rise + bs * trip
-              let lap = floor(t / trip)
-              let bxc = (abs(sin(b * 4.9 + lap * 1.7) * 6151.9) % 1) * (W - 4) + 2 + sin(time * 1.7 + b) * 0.8
-              let size = bs < 0.6 ? 0 : bs < 0.9 ? 1 : 2
-              text(size == 0 ? "." : size == 1 ? "o" : "O", (floor(bxc) + 0.5) * cw, (floor(H - 3 - (t - lap * trip)) + 0.5) * ch, size: fs, align: center, color: env.caustic)
+        clip(0, 0, width, height) {
+          translate(0, oy) {
+            // Shafts of light sway continuously, then ease into a new
+            // position and brightness every few seconds, like light refracted
+            // by moving water. They use the stepped ambient clock, so they
+            // repaint only a few times a second instead of per frame.
+            for i in range(screenMode ? 5 : 3) {
+              let cycle = 16 + i * 3.7
+              let phase = clk / cycle + i * 0.37
+              let n = floor(phase)
+              let blend = 0.5 - 0.5 * cos((phase - n) * 3.14159)
+              let from = hash(i, 17)
+              let to = hash(n + i * 13, 17)
+              let drift = lerp(from, to, blend)
+              let sx = (0.07 + drift * 0.86) * width + sin(clk * (0.22 + i * 0.045) + i * 2.1) * width * 0.018
+              let lean = ch * (2.2 + drift * 1.6) + sin(clk * (0.18 + i * 0.03) + i) * ch * 0.8
+              let glow = lerp(hash(i, 29), hash(n + i * 13, 29), blend)
+              line(sx, 0, sx + lean, H * ch, stroke: alpha(env.caustic, (i % 2 ? 0.035 : 0.06) + glow * 0.055), width: 4 + glow * 3 + i % 2 * 2)
+            }
+            // Surface ripples. The old drifting `.`/`+`
+            // motes are gone: at normal density they read as dots stuck to
+            // the fish, and they cost a lot of text calls every frame.
+            // Fewer individual text draws keep the animated scenery below the
+            // launcher's per-frame rendering budget, especially on home tiles.
+            let rippleStep = screenMode ? 10 : batterySave ? 12 : 8
+            for x in range(0, W, rippleStep) {
+              text(floor(x / rippleStep + clk * 7.5) % 3 ? "~" : "_", (x + 0.5) * cw, (1.5 + round(sin(x * 0.13 + clk * 0.7))) * ch, size: fs, align: center, color: env.caustic)
+            }
+            // Kelp, swaying a cell either way. On a small tile this is what
+            // makes the reef read as planted rather than as empty water, so it
+            // scales with width and not only with floor(W/10).
+            if showKelp {
+              for k in range(clamp(round(W / (screenMode ? 16 : 8)), 2, screenMode ? 9 : 5)) {
+                let ax = floor((k * W * 0.6180339887 + 5) % max(W - 8, 4)) + 4
+                let kh = clamp(round((4 + (k * 7 + (k % 3) * 5) % 8) * (k % 3 ? 0.9 : 0.55)), 2, H - 5)
+                for seg in range(kh) {
+                  let sw = round(sin(clk * (0.65 + (k % 5) * 0.08) + seg * 0.48 + k * 1.3))
+                  text(k % 3 == 2 ? (sw >= 0 ? ")" : "(") : sw >= 0 ? "}" : "{", (ax + sw + 0.5) * cw, (floorY - seg + 0.5) * ch, size: fs, align: center, color: env.kelp)
+                }
+                text("Y", (ax + 0.5) * cw, (floorY + 1.5) * ch, size: fs, align: center, color: env.kelp)
+              }
+            }
+
+            // A tap releases a burst of bubbles where it lands (screen only).
+            if burst {
+              let since = time >= blowAt ? time - blowAt : 100
+              if since < 4 {
+                for q in range(9) {
+                  let rise = (2 + (q * 5) % 7) * since * ch * 1.2
+                  let wob = sin(since * 3 + q) * 0.8 + (q - 4) * 0.6 * min(since, 1)
+                  let gy = by - rise
+                  if gy > ch * 2 {
+                    text(q % 3 == 0 ? "O" : q % 3 == 1 ? "o" : ".", (floor(bx / cw + wob) + 0.5) * cw, (floor(gy / ch) + 0.5) * ch, size: fs, align: center, color: alpha(env.caustic, clamp(1.6 - since / 2.5, 0, 1)))
+                  }
+                }
+              }
+              if status {
+                text(" OMARCHARIUM // PELAGIC TERMINAL ENVIRONMENT ", 8, ch * 0.6, size: fs, color: env.text)
+              }
+            }
+
+            // Bubbles rising from the sand, wobbling as they go
+            if showBubbles {
+              for b in range(min(screenMode ? (batterySave ? 8 : 16) : batterySave ? 7 : 10, floor(W * min(H, 36) * 55 / 11000) + 2)) {
+                let bs = abs(sin(b * 7.77 + 0.3) * 2741.1) % 1
+                let rise = 1.6 + 3.2 * abs(sin(b * 2.13) * 9127.3) % 1
+                let trip = H - 6
+                let t = clk * rise + bs * trip
+                let lap = floor(t / trip)
+                let bxc = (abs(sin(b * 4.9 + lap * 1.7) * 6151.9) % 1) * (W - 4) + 2 + sin(clk * 1.7 + b) * 0.8
+                let size = bs < 0.6 ? 0 : bs < 0.9 ? 1 : 2
+                text(size < 2 ? "o" : "O", (floor(bxc) + 0.5) * cw, (floor(H - 3 - (t - lap * trip)) + 0.5) * ch, size: fs, align: center, color: env.caustic)
+              }
+              // One vent in the sand near the right: a tight, even column,
+              // cheap to draw and easy to read as something alive down there.
+              let vx = floor(W * 0.86)
+              for v in range(batterySave ? 3 : 5) {
+                let vt = (clk * 2.1 + v * 2.6) % max(H - 7, 4)
+                text(v % 2 ? "o" : ".", (vx + round(sin(clk * 2 + v) * 0.7) + 0.5) * cw, (floor(H - 3 - vt) + 0.5) * ch, size: fs, align: center, color: alpha(env.caustic, 0.85))
+              }
             }
           }
+        }
+      }
+      // The fish still animate at the widget's frame rate.
+      Canvas {
+        fill: true
+        let fs = clamp(width / 38, 8, 11)
+        let cw = fs * 0.62
+        let ch = fs * 1.22
+        let W = floor(width / cw)
+        let H = max(floor(height / ch), 8)
+        let oy = (height - H * ch) / 2
+        // Bound density by terminal width and a 36-row window: a tall phone
+        // screen should not multiply the number of sprites. Fewer sprites
+        // also keep both tile and screen animation within the frame budget.
+        // A small tile shows most of its population at once, which is what
+        // makes it look like a reef and not a couple of stray glyphs.
+        let nf = clamp(round(len(order) * W * min(H, 36) / 3800 * (batterySave ? 0.5 : 1)), 2, screenMode ? (batterySave ? 8 : 14) : batterySave ? 8 : 12)
 
-          // The fish. Each swims across, then comes back in at a new depth.
-          if showFish {
-            for f in fishes.take(nf) {
-            let s = f[0]
-            let span = W + 2 * spriteW[s] + 8
-            let trav = f[3] * span + f[2] * time
-            let lap = floor(trav / span)
-            let u = trav - lap * span
-            let col = round(f[1] > 0 ? u - spriteW[s] - 4 : W + 4 - u)
-            let depth = abs(sin(f[4] + lap * 78.233) * 43758.5453) % 1
-            let lo = min(4, H - spriteH[s] - 4)
-            let row = round(lo + depth * max(H - spriteH[s] - 5 - lo, 0) + sin(time * f[5] + f[7]) * f[6])
-            let fi = floor(time * (2.2 + f[2] * 0.08) + f[8]) % 2
-            let colors = fishColors[s]
-            for v in f[1] > 0 ? right[s][fi] : left[s][fi] {
-              text(v[2], (col + v[0] + 0.5) * cw, (row + v[1] + 0.5) * ch, size: fs, align: center, color: colors[v[3]])
+        // Species come out of `order` in turns, so the last ones (the jellies and
+        // the shark) would be the first to fall off a small tile's count. A seeded
+        // shuffle spreads them through the list: the same mix every frame, and a
+        // new one only when the population changes.
+        let live = shuffledFishes.take(nf)
+
+        clip(0, 0, width, height) {
+          translate(0, oy) {
+            // The population. A fish swims across and comes back in at a new
+            // depth; a jellyfish (species 8) rises from the sand, drifting
+            // sideways, and a shark (species 9) keeps to the deep water along
+            // the floor with barely a bob. Switching a species off leaves it
+            // out of the population, so nothing is drawn here for it.
+            for f in live {
+              let s = f[0]
+              let jelly = s == 8
+              let shark = s == 9
+              let span = jelly ? H + spriteH[s] + 8 : W + 2 * spriteW[s] + 8
+              let trav = f[3] * span + f[2] * time
+              let lap = floor(trav / span)
+              let u = trav - lap * span
+              let depth = abs(sin(f[4] + lap * 78.233) * 43758.5453) % 1
+              let lo = min(shark ? 7 : 4, max(H - spriteH[s] - 6, 2))
+              let col = round(jelly ? 3 + depth * max(W - spriteW[s] - 6, 2) + sin(time * (0.4 + f[5] * 0.5) + f[7]) * 2.2 : f[1] > 0 ? u - spriteW[s] - 4 : W + 4 - u)
+              let row = round(jelly ? H + 3 - u : lo + depth * max(H - spriteH[s] - 5 - lo, 0) + sin(time * f[5] + f[7]) * f[6] * (shark ? 0.3 : 1))
+              let fi = floor(time * (jelly ? 0.9 + f[2] * 0.1 : shark ? 1.3 : 2.2 + f[2] * 0.08) + f[8]) % 2
+              let art = (f[1] > 0 ? asciiSpans[s][0] : asciiSpans[s][1])[fi]
+              text(art, (col + spriteW[s] / 2) * cw, (row + spriteH[s] / 2) * ch, font: mono, size: fs * (shark ? 0.92 : 1), align: center, color: alpha(foreground, 0))
             }
           }
+        }
+      }
+    }
+  }
+
+  // Deep-space scene: a nebula and a star field, the TOS logo and ships of the
+  // four powers crossing it. The static sky is one canvas and the moving parts
+  // one more, so this scene costs fewer draw calls a frame than the reef's fish.
+  component Space(clk, burst = false, screenMode = false) {
+    Box {
+      fill: true
+      Canvas {
+        fill: true
+        let fs = clamp(width / 38, 8, 11)
+        let cw = fs * 0.62
+        let ch = fs * 1.22
+        let W = floor(width / cw)
+        let H = max(floor(height / ch), 8)
+        let oy = (height - H * ch) / 2
+        let logoFs = min(fs, width / 70 / 0.62)
+
+        rect(0, 0, width, height, fill: alpha(env.bg, 1 - trans / 100))
+        clip(0, 0, width, height) {
+          translate(0, oy) {
+            // A nebula behind everything: soft radial clouds. They sit in the
+            // static canvas, so however many there are, they cost one draw
+            // until the size or the palette changes, never a call per frame.
+            if showNebula {
+              for n in range(screenMode ? 4 : 3) {
+                let nx = hash(n, 61) * width
+                let ny = hash(n, 67) * H * ch
+                let nr = min(width, height) * (0.26 + hash(n, 73) * 0.22)
+                circle(nx, ny, nr, fill: radial(nx, ny, nr, [alpha(mix(n == 1 ? blue : magenta, env.bg, 0.55), n == 2 ? 0.5 : 0.38), alpha(env.bg, 0)]))
+              }
+            }
+            let pr = min(width, height) * (screenMode ? 0.16 : 0.13)
+            let px = width - pr * 0.55
+            let py = height - pr * 0.55
+            circle(px, py, pr, fill: mix(blue, env.bg, 0.55))
+            arc(px, py, pr * 1.45, 20, 150, stroke: alpha(env.caustic, 0.35), width: 2)
+            // A moon, and a second world far off on the other side.
+            circle(px - pr * 1.25, py - pr * 0.62, pr * 0.2, fill: mix(env.text, env.bg, 0.62))
+            circle(width * 0.1, H * ch * 0.16, pr * 0.3, fill: alpha(mix(env.caustic, env.bg, 0.7), 0.8))
+            arc(width * 0.1, H * ch * 0.16, pr * 0.55, 100, 160, stroke: alpha(env.caustic, 0.22), width: 1)
+
+            // hash() keeps the stars in place; no random() in a live let.
+            for i in range(screenMode ? 72 : 40) {
+              let sx = floor(hash(i, 11) * W)
+              let sy = floor(hash(i, 29) * H)
+              let g = hash(i, 47) < 0.76 ? "." : hash(i, 47) < 0.94 ? "+" : "*"
+              text(g, (sx + 0.5) * cw, (sy + 0.5) * ch, size: fs * (hash(i, 53) < 0.2 ? 1.1 : 0.8), align: center, color: alpha(env.text, 0.22 + hash(i, 71) * 0.5))
+            }
+          }
+          // The logo is placed in canvas coordinates, not the grid's: inside the
+          // translate() it landed above the canvas on a tall view and got
+          // clipped away. On a narrow tile the art would be unreadably small, so
+          // there it shows a registry number instead.
+          if showLogo {
+            if logoFs >= 5 {
+              text(logoArt, width / 2, logoFs * 4.6, font: mono, size: logoFs, align: center, color: alpha(env.caustic, 0.85))
+            } else {
+              text("NCC-1701-F", width / 2, logoFs * 3.2, font: mono, size: logoFs * 1.5, align: center, color: alpha(env.caustic, 0.8))
+            }
+          }
+        }
+      }
+      Canvas {
+        fill: true
+        let fs = clamp(width / 38, 8, 11)
+        let cw = fs * 0.62
+        let ch = fs * 1.22
+        let W = floor(width / cw)
+        let H = max(floor(height / ch), 8)
+        let oy = (height - H * ch) / 2
+        let shipFs = min(screenMode ? 18 : fs, width / 90 / 0.62)
+        let shipCw = shipFs * 0.62
+        let shipCh = shipFs * 1.22
+        let shipRowsH = max(floor(height / shipCh), 8)
+
+        // Tapping the screen sends a pulse out from the finger.
+        if burst {
+          let since = clk > blowAt ? clk - blowAt : 100
+          if since < 2 {
+            circle(bx, by, since * 70, stroke: alpha(env.caustic, clamp(1 - since / 2, 0, 1)), width: 2)
+            circle(bx, by, since * 35, stroke: alpha(env.text, clamp(1 - since / 2, 0, 1)), width: 1)
+          }
+        }
+        clip(0, 0, width, height) {
+          translate(0, oy) {
+            // Warp streaks slide past faster than the ship.
+            for i in range(screenMode ? 6 : 4) {
+              let sy = (i * 7 + 3) % max(H - 4, 8)
+              let sx = floor((i * 13 + clk * (18 + (i % 3) * 6)) % (W + 6)) - 3
+              text(i % 3 ? "-" : "+", (sx + 0.5) * cw, (sy + 0.5) * ch, size: fs * 0.7, align: center, color: alpha(env.caustic, 0.22 + (i % 3) * 0.12))
+            }
+            // A few bright stars twinkle on the stepped clock.
+            for i in range(screenMode ? 4 : 3) {
+              let sx = floor(hash(i, 91) * W)
+              let sy = floor(hash(i, 97) * H)
+              text("*", (sx + 0.5) * cw, (sy + 0.5) * ch, size: fs, align: center, color: alpha(env.text, 0.35 + 0.35 * sin(clk * 2 + i)))
+            }
+            // Meteors use per-event hashes, so their paths are varied but
+            // stable for the duration of each pass.
+            for m in range(screenMode ? 3 : 2) {
+              let period = 17 + m * 8
+              let n = floor(clk / period)
+              let dur = 1.4 + hash(n * 37 + m * 13, 41) * 1.2
+              let start = n * period + hash(n * 11 + m * 19, 29) * (period - dur)
+              let p = (clk - start) / dur
+              if p >= 0 && p <= 1 {
+                let dir = hash(n * 31 + m * 7, 53) < 0.5 ? -1 : 1
+                let sx = hash(n * 23 + m * 17, 67) * width
+                let sy = hash(n * 43 + m * 13, 79) * H * ch * 0.7
+                let mx = sx + dir * p * width * 0.35
+                let my = sy + p * height * 0.22
+                let tail = 18 + hash(n * 17 + m * 31, 89) * 24
+                let fade = sin(p * 3.14159)
+                line(mx, my, mx - dir * tail, my - tail * 0.55, stroke: alpha(env.caustic, fade), width: 2)
+                circle(mx, my, 1.5, fill: alpha(env.text, fade))
+              }
+            }
+            // Independent lanes, one more on the screen than on the tile. Each
+            // spawns on its own period, at a randomized moment and speed. If
+            // lanes overlap, a later one skips the first lane's ship type, so
+            // the same ship doesn't appear twice at once.
+            let n0 = floor(clk / 20)
+            let rate0 = 0.85 + hash(n0 * 17, 31) * 0.35
+            let dur0 = 16 / rate0
+            let start0 = n0 * 20 + hash(n0 * 7, 19) * (20 - dur0)
+            let p0 = (clk - start0) / dur0
+            let pick0 = floor(hash(n0 * 11, 23) * len(shipArts))
+            let offset0 = find(range(len(shipArts)), s => shipEnabled[(pick0 + s) % len(shipArts)]) ?? -1
+            let ai0 = offset0 >= 0 ? (pick0 + offset0) % len(shipArts) : -1
+            if showShips {
+              for k in range(screenMode ? 3 : 2) {
+                let period = [20, 27, 34][k]
+                let span = [16, 18, 24][k]
+                let n = floor(clk / period)
+                let rate = 0.85 + hash(n * 17 + k * 29, 31) * 0.35
+                let dur = span / rate
+                let start = n * period + hash(n * 7 + k * 13, 19) * (period - dur)
+                let p = (clk - start) / dur
+                if p >= 0 && p <= 1 {
+                  let pick = floor(hash(n * 11 + k * 5, 23) * len(shipArts))
+                  let lane0Busy = p0 >= 0 && p0 <= 1 && ai0 >= 0
+                  let offset = find(range(len(shipArts)), s => shipEnabled[(pick + s) % len(shipArts)] && (k == 0 || !lane0Busy || (pick + s) % len(shipArts) != ai0)) ?? -1
+                  let ai = offset >= 0 ? (pick + offset) % len(shipArts) : -1
+                  if ai >= 0 {
+                    let sw = shipWidths[ai]
+                    let sh = shipHeights[ai]
+                    let sc = shipScales[ai] * (0.78 + hash(n * 43 + k * 17, 97) * 0.4)
+                    let acw = shipCw * sc
+                    let ach = shipCh * sc
+                    let acols = max(floor(width / acw), 1)
+                    let fade = 0.65 + 0.35 * clamp(min(p, 1 - p) / 0.1, 0, 1)
+                    let dir = hash(n * 29 + k * 41, 101) < 0.5 ? -1 : 1
+                    let col = dir > 0 ? -sw / 2 + p * (acols + sw / 2) : acols + sw / 2 - p * (acols + sw / 2)
+                    let maxRow = max(shipRowsH - sh * sc - 1, 0)
+                    let row = round(hash(n * 53 + k * 71, 83) * maxRow)
+                    let xc = (col + sw / 2) * acw
+                    let yc = (row + sh / 2) * ach
+                    text(dir < 0 ? mirroredShipArts[ai] : shipArts[ai], xc, yc, font: mono, size: shipFs * sc, align: center, color: alpha(env.text, fade))
+                  }
+                }
+              }
+            }
+            if burst && status {
+              text(" DEEP SPACE // SHIPS OF THE FOUR POWERS ", 8, ch * 0.6, size: fs, color: env.text)
+            }
           }
         }
       }
@@ -216,10 +609,26 @@ widget "omarcharium plus" {
 
   onTap: screen()
 
-  Reef { fill: true }
+  // Reef fish need the full frame rate, while the slow reef scenery is stepped:
+  // at 8 Hz on the tile and 12 Hz on the screen, where the fish read `time`
+  // themselves and stay smooth either way. Space moves slowly in both places, so
+  // its moving canvas runs off a 12 Hz clock and the scene asks for 15 fps.
+  // Battery saver uses the 1s clock for both scenes. Stepping the clock keeps a
+  // canvas from repainting on frames where nothing moved.
+  if scene == "space" {
+    if batterySave {
+      Space { clk: amb; fill: true }
+    } else {
+      Space { clk: floor(time * 12) / 12; fill: true }
+    }
+  } else if batterySave {
+    Reef { clk: amb; fill: true }
+  } else {
+    Reef { clk: floor(time * 8) / 8; fill: true }
+  }
 
   screen {
-    title: "omarcharium"
+    title: scene == "space" ? "deep space" : "omarcharium"
     Column {
       gap: 0
       fill: true
@@ -231,25 +640,57 @@ widget "omarcharium plus" {
           gap: 8
           Text { text: "settings"; style: title; color: env.text }
           Row { gap: 8
+            Text { text: "scene"; width: 150 }
+            Button { text: scene == "reef" ? "✓ reef" : "reef"; weight: 1; onTap: scene = "reef" }
+            Button { text: scene == "space" ? "✓ space" : "space"; weight: 1; onTap: scene = "space" }
+          }
+          Row { gap: 8
             Text { text: "background transparency"; width: 150 }
-            Slider { value: trans; min: 0; max: 100; weight: 1; onChange: trans = value }
+            Slider { value: trans; min: 0; max: 100; step: 1; weight: 1; onChange: trans = round(value) }
           }
-          Text { text: "${trans}% of the current theme background"; style: small; color: env.dim; align: center }
-          Row { gap: 8
-            Button { text: showKelp ? "✓ kelp" : "kelp"; onTap: showKelp = !showKelp }
-            Button { text: showCoral ? "✓ coral" : "coral"; onTap: showCoral = !showCoral }
+          Text { text: "${round(trans)}% of the current theme background"; style: small; color: env.dim; align: center }
+          if scene == "reef" {
+            Row { gap: 8
+              Button { text: showFish ? "✓ fish" : "fish"; onTap: showFish = !showFish }
+              Button { text: showKelp ? "✓ kelp" : "kelp"; onTap: showKelp = !showKelp }
+            }
+            Row { gap: 8
+              Button { text: showJellies ? "✓ jellyfish" : "jellyfish"; onTap: showJellies = !showJellies }
+              Button { text: showShark ? "✓ shark" : "shark"; onTap: showShark = !showShark }
+            }
+            Row { gap: 8
+              Button { text: showCoral ? "✓ coral" : "coral"; onTap: showCoral = !showCoral }
+              Button { text: showBubbles ? "✓ bubbles" : "bubbles"; onTap: showBubbles = !showBubbles }
+            }
+            Row { gap: 8
+              Button { text: showRocks ? "✓ rocks" : "rocks"; onTap: showRocks = !showRocks }
+              Button { text: showSand ? "✓ sand" : "sand"; onTap: showSand = !showSand }
+            }
+          } else {
+            Row { gap: 8
+              Button { text: showShips ? "✓ ships" : "ships"; onTap: showShips = !showShips; weight: 1 }
+              Button { text: showLogo ? "✓ logo" : "logo"; onTap: showLogo = !showLogo; weight: 1 }
+              Button { text: showNebula ? "✓ nebula" : "nebula"; onTap: showNebula = !showNebula; weight: 1 }
+            }
+            Row { gap: 8
+              Button { text: ship0 ? "✓ constitution" : "constitution"; onTap: ship0 = !ship0; weight: 1 }
+              Button { text: ship1 ? "✓ galaxy-d" : "galaxy-d"; onTap: ship1 = !ship1; weight: 1 }
+            }
+            Row { gap: 8
+              Button { text: ship2 ? "✓ warbird" : "warbird"; onTap: ship2 = !ship2; weight: 1 }
+              Button { text: ship3 ? "✓ bird of prey" : "bird of prey"; onTap: ship3 = !ship3; weight: 1 }
+            }
+            Row { gap: 8
+              Button { text: ship4 ? "✓ enterprise-e" : "enterprise-e"; onTap: ship4 = !ship4; weight: 1 }
+            }
           }
           Row { gap: 8
-            Button { text: showFish ? "✓ fish" : "fish"; onTap: showFish = !showFish }
-            Button { text: showBubbles ? "✓ bubbles" : "bubbles"; onTap: showBubbles = !showBubbles }
+            Button { text: status ? "✓ status line" : "status line"; onTap: status = !status; width: 140 }
+            Text { text: "a caption across the scene"; style: small; color: env.dim; weight: 1; align: center }
           }
           Row { gap: 8
-            Button { text: showRocks ? "✓ rocks" : "rocks"; onTap: showRocks = !showRocks }
-            Button { text: showSand ? "✓ sand" : "sand"; onTap: showSand = !showSand }
-          }
-          Row { gap: 8
-            Button { text: batterySave ? "✓ battery save" : "battery save"; onTap: batterySave = !batterySave; width: 120 }
-            Text { text: batterySave ? "lower framerate, fewer fish" : ""; style: small; color: env.dim; weight: 1; align: center }
+            Button { text: batterySave ? "✓ battery save" : "battery save"; onTap: batterySave = !batterySave; width: 140 }
+            Text { text: batterySave ? (scene == "space" ? "lower framerate, simpler motion" : "lower framerate, fewer fish") : ""; style: small; color: env.dim; weight: 1; align: center }
           }
           Button { text: "✕ close"; onTap: settings = false }
         }
@@ -257,41 +698,33 @@ widget "omarcharium plus" {
         Box {
           weight: 1
           fill: width
-          Reef { fill: true }
-          // A tap releases a burst of bubbles where it lands. This canvas sits
-          // over the reef and draws the burst on its own clock.
-          Canvas {
-            fill: true
-            onTap: { blowAt = time; bx = x; by = y }
-            let fs = clamp(width / 38, 8, 11)
-            let cw = fs * 0.62
-            let ch = fs * 1.22
-            let since = time >= blowAt ? time - blowAt : 100
-            if since < 4 {
-              for q in range(9) {
-                let rise = (2 + (q * 5) % 7) * since * ch * 1.2
-                let wob = sin(since * 3 + q) * 0.8 + (q - 4) * 0.6 * min(since, 1)
-                let gy = by - rise
-                if gy > ch * 2 {
-                  text(q % 3 == 0 ? "O" : q % 3 == 1 ? "o" : ".", (floor(bx / cw + wob) + 0.5) * cw, (floor(gy / ch) + 0.5) * ch, size: fs, align: center, color: alpha(env.caustic, clamp(1.6 - since / 2.5, 0, 1)))
-                }
-              }
+          onTap: { blowAt = time; bx = x; by = y }
+          if scene == "space" {
+            if batterySave {
+              Space { clk: amb; fill: true; burst: true; screenMode: true }
+            } else {
+              Space { clk: floor(time * 12) / 12; fill: true; burst: true; screenMode: true }
             }
-            if status {
-              text(" OMARCHARIUM // PELAGIC TERMINAL ENVIRONMENT ", 8, ch * 0.6, size: fs, color: env.text)
-            }
+          } else if batterySave {
+            Reef { clk: amb; fill: true; burst: true; screenMode: true }
+          } else {
+            Reef { clk: floor(time * 12) / 12; fill: true; burst: true; screenMode: true }
           }
         }
       }
       Row {
         padding: [12, 8]
         gap: 8
+        // Two buttons: the palette one keeps its full name on a phone-width
+        // screen instead of being cut to "palette: t…". Status and the scene
+        // live in settings now.
         Button { text: "palette: ${palName}"; color: env.caustic; weight: 1; onTap: pal = palettes[(palettes.indexOf(palName) + 1) % len(palettes)] }
-        Button { text: status ? "status on" : "status off"; color: env.dim; width: 120; onTap: status = !status }
-        Button { text: settings ? "✕ close" : "⚙ settings"; color: env.dim; width: 120; onTap: settings = !settings }
+        Button { text: settings ? "✕ close" : "⚙ settings"; color: env.dim; width: 112; onTap: settings = !settings }
       }
       Text {
-        text: "BIOMASS ${pad(len(order), 2, "0")} // ${upper(palName)}  ·  tap the water for bubbles"
+        text: scene == "space"
+          ? "DEEP SPACE // ${upper(palName)}  ·  tap the void for a pulse"
+          : "BIOMASS ${pad(len(order), 2, "0")} // ${upper(palName)}  ·  tap the water for bubbles"
         style: small
         color: env.dim
         align: center
